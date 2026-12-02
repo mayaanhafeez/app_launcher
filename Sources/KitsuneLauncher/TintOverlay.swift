@@ -33,8 +33,17 @@ final class TintOverlay {
     /// was reopened does not order the fresh tint out from under it.
     private var generation = 0
 
-    func show(_ targets: [Target], animated: Bool) {
+    /// Windows ordered in transparent by a `deferReveal` show, with the fade each is owed.
+    private var pendingReveal: [(window: TintWindow, duration: TimeInterval)] = []
+
+    /// `deferReveal` leaves a window this call orders in at alpha 0 until `reveal()`.
+    /// A freshly ordered window shows its undrawn surface for a frame or two, and this
+    /// one covers the whole display, so the panel holds it back until its own content has
+    /// been rendered (`PanelController.revealWhenDrawn`). A window already on screen has
+    /// been drawn, and fades straight in either way.
+    func show(_ targets: [Target], animated: Bool, deferReveal: Bool = false) {
         generation += 1
+        pendingReveal = []
         guard !targets.isEmpty else { return hide(fade: 0) }
         while windows.count < targets.count { windows.append(makeWindow()) }
         for (window, target) in zip(windows, targets) {
@@ -42,13 +51,25 @@ final class TintOverlay {
             let wasVisible = window.isVisible
             if !wasVisible { window.alphaValue = 0 }
             window.orderFrontRegardless()
-            fade(window, to: 1, duration: animated && !wasVisible ? target.theme.tint.fade : 0)
+            let duration = animated && !wasVisible ? target.theme.tint.fade : 0
+            if deferReveal && !wasVisible {
+                pendingReveal.append((window, duration))
+            } else {
+                fade(window, to: 1, duration: duration)
+            }
         }
         for window in windows.dropFirst(targets.count) { window.orderOut(nil) }
     }
 
+    func reveal() {
+        let pending = pendingReveal
+        pendingReveal = []
+        for (window, duration) in pending where window.isVisible { fade(window, to: 1, duration: duration) }
+    }
+
     func hide(fade duration: TimeInterval) {
         generation += 1
+        pendingReveal = []
         let claim = generation
         for window in windows where window.isVisible {
             fade(window, to: 0, duration: duration) { [weak self, weak window] in

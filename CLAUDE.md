@@ -442,6 +442,24 @@ then send no notification at all, so there is nothing else to correct it. That k
 — a settled display change, and one beat after a showing — and `hide()` cancels a pending one, or a panel dismissed
 inside that beat would re-place itself after it was gone.
 
+Losing key dismisses the panel (`windowDidResignKey`) — **unless the app it opened over quit**. A
+quit-on-last-window-closed utility quits the browser a beat after ⌘W, macOS activates the next app, and its window
+takes key from the panel the user just opened: a resign indistinguishable from clicking away. `show()` records the
+frontmost app as `hostApp`; on resign, a host that has quit (`isTerminated`, or `kill(pid, 0)` failing, since the
+flag trails the activation) means `reclaimKey()` — the non-activating panel takes key back over whatever was
+activated, exactly as `show()` does. A host still running with no normal-layer windows on screen may be mid-quit,
+so only that case holds the decision for `hostQuitGrace`, settled early by `didTerminateApplicationNotification`;
+a host with windows dismisses at once, so an ordinary click away is never delayed.
+
+The panel is **ordered in transparent and revealed once drawn** (`revealWhenDrawn`). The window server shows a window
+the instant it is ordered in, but its content only lands with the Core Animation commit and a later render, so for a
+frame or two it composited whatever its fresh surface held — a stretched slice of the wallpaper, bright against the
+tint, caught with a ScreenCaptureKit capture on roughly one hotkey open in ten on a 60Hz display (likelier after
+switching between a 1x and a 2x display, which reallocates the surface). `show()` sets `alphaValue = 0`, flushes the
+commit, and sets 1 on the second tick of the window's display link, with a 50ms timer as the floor for macOS 13 and a
+sleeping display. Tint windows it orders in are held back the same way (`TintOverlay.show(deferReveal:)` /
+`reveal()`) since they cover the whole display; a window already on screen is never deferred.
+
 The panel is ordered in with `animationBehavior = .none`. Left at `.default`, AppKit picks a fade for
 a panel, and ramping the alpha of a rounded, shadowed card over ~6 frames makes its outline look like
 it settles by a pixel or two on every open — measurable as the card's edges growing 3-5px across the
