@@ -108,6 +108,22 @@ final class PanelController: NSWindowController, NSWindowDelegate, NSTableViewDa
     /// Long enough to outlast the notification burst a reconnect emits, short enough that
     /// a panel opened onto a settled display never shows the intermediate frame.
     private static let placementSettleDelay: TimeInterval = 0.2
+    /// The app that was frontmost when the panel opened. When it quits, macOS activates
+    /// the next app and that app's window takes key from the panel, which reads exactly
+    /// like the user clicking away — see `windowDidResignKey`.
+    private var hostApp: NSRunningApplication?
+    private var pendingResign: DispatchWorkItem?
+    private var terminationObserver: Any?
+    /// How long a resign is held open while a windowless host might be on its way out.
+    /// Only a host with no windows on screen is ever given this grace, so an ordinary
+    /// click away still dismisses at once.
+    private static let hostQuitGrace: TimeInterval = 0.5
+    /// The `CADisplayLink` revealing a fresh showing (`AnyObject` because the type is
+    /// macOS 14+), how many frames it has seen, and the timer standing in when it can't.
+    private var revealLink: AnyObject?
+    private var revealTicks = 0
+    private var revealFallback: DispatchWorkItem?
+    private static let revealFallbackDelay: TimeInterval = 0.05
 
     var onQuery: ((String) -> Void)?
     var onActivate: ((DisplayRow) -> Void)?
@@ -142,6 +158,25 @@ final class PanelController: NSWindowController, NSWindowDelegate, NSTableViewDa
         apply(theme: theme)
         installKeyMonitor()
         observeScreenChanges()
+        observeTerminations()
+    }
+
+    /// Settles a held resign the moment the host's termination is announced, rather than
+    /// at the end of the grace — every keystroke in between lands in the app macOS
+    /// activated instead of the field.
+    private func observeTerminations() {
+        terminationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+            MainActor.assumeIsolated {
+                guard let self, self.pendingResign != nil,
+                      let pid, pid == self.hostApp?.processIdentifier else { return }
+                self.settleResign()
+            }
+        }
     }
 
     /// Every placement input — the screen list, the pointer, the focused window — is read
@@ -205,6 +240,8 @@ final class PanelController: NSWindowController, NSWindowDelegate, NSTableViewDa
     func show(route: String = "root") {
         guard let panel = window else { return }
         pendingScreenPlacement?.cancel()
+        cancelPendingResign()
+        hostApp = NSWorkspace.shared.frontmostApplication
         captureAnchors()
         resolveTheme()
         captureFocusedWindowIfNeeded()
@@ -213,17 +250,70 @@ final class PanelController: NSWindowController, NSWindowDelegate, NSTableViewDa
         refreshModeIndicator()
         updatePrompt()
         resizeToContent()
+        // Transparent until drawn — see `revealWhenDrawn`. Set before ordering in, or
+        // the window server composites the undrawn surface at full alpha first.
+        panel.alphaValue = 0
         // Before the panel, so the panel is ordered in over a tint that is already there.
-        showTint(animated: true)
+        showTint(animated: true, deferReveal: true)
         panel.orderFrontRegardless()
         schedulePlacement()
         panel.makeKey()
         panel.makeFirstResponder(input)
+        revealWhenDrawn()
+    }
+
+    /// The window server puts a window on screen the moment it is ordered in, but its
+    /// content only arrives with the Core Animation commit at the end of this runloop
+    /// pass, and is rendered on a later frame still. Until then the window shows whatever
+    /// its freshly allocated surface held — caught on camera as a stretched slice of the
+    /// wallpaper filling the card, bright against the tint, for a frame or two. It is a
+    /// race, so it only sometimes loses, and moving between a 1x and a 2x display makes
+    /// it likelier because the surface is reallocated at the new scale.
+    ///
+    /// So the panel and any tint window it brought in are ordered in transparent and
+    /// revealed on the second display-link tick: the flushed commit has been rendered by
+    /// then, and two frames is 14ms at 144Hz, 33ms at 60Hz. The timer is the floor for
+    /// macOS 13, which has no per-window display link, and for a link that never fires
+    /// because its display is asleep.
+    private func revealWhenDrawn() {
+        cancelReveal()
+        CATransaction.flush()
+        if #available(macOS 14.0, *), let panel = window {
+            let link = panel.displayLink(target: self, selector: #selector(revealTick(_:)))
+            link.add(to: .main, forMode: .common)
+            revealLink = link
+        }
+        let fallback = DispatchWorkItem { [weak self] in self?.reveal() }
+        revealFallback = fallback
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.revealFallbackDelay, execute: fallback)
+    }
+
+    @objc private func revealTick(_ link: AnyObject) {
+        revealTicks += 1
+        if revealTicks >= 2 { reveal() }
+    }
+
+    private func reveal() {
+        cancelReveal()
+        guard let panel = window, panel.isVisible else { return }
+        panel.alphaValue = 1
+        tint.reveal()
+    }
+
+    private func cancelReveal() {
+        if #available(macOS 14.0, *) { (revealLink as? CADisplayLink)?.invalidate() }
+        revealLink = nil
+        revealTicks = 0
+        revealFallback?.cancel()
+        revealFallback = nil
     }
 
     func hide() {
         pendingScreenPlacement?.cancel()
         pendingScreenPlacement = nil
+        cancelReveal()
+        cancelPendingResign()
+        hostApp = nil
         input.stringValue = ""
         mode = .normal
         refreshModeIndicator()
@@ -285,9 +375,72 @@ final class PanelController: NSWindowController, NSWindowDelegate, NSTableViewDa
         }
     }
 
+    /// Losing key means "the user went elsewhere" — except when the app the panel opened
+    /// over quits underneath it. A quit-when-the-last-window-closes utility does exactly
+    /// that a beat after ⌘W, so the panel opened in that beat was dismissed by the system
+    /// activating the next app, not by anything the user did.
+    ///
+    /// Both cases arrive as the same resign, so the host is the only tell: one that has
+    /// quit means take key back. One that is still running but has no windows on screen
+    /// may be mid-quit, so the decision is held for `hostQuitGrace` and settled by its
+    /// termination notification or the deadline, whichever comes first. A host with
+    /// windows cannot be the quitting kind, and dismisses at once as before.
     func windowDidResignKey(_ notification: Notification) {
         guard window?.isVisible == true else { return }
-        onDismiss?()
+        guard let host = hostApp, host.processIdentifier != getpid() else { onDismiss?(); return }
+        if Self.hasQuit(host) { return reclaimKey() }
+        guard !Self.hasWindowsOnScreen(host) else { onDismiss?(); return }
+        cancelPendingResign()
+        var settle: DispatchWorkItem!
+        settle = DispatchWorkItem { [weak self] in
+            guard let self, self.pendingResign === settle else { return }
+            self.settleResign()
+        }
+        pendingResign = settle
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.hostQuitGrace, execute: settle)
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        cancelPendingResign()
+    }
+
+    private func settleResign() {
+        cancelPendingResign()
+        guard let panel = window, panel.isVisible, !panel.isKeyWindow else { return }
+        if let host = hostApp, Self.hasQuit(host) { reclaimKey() } else { onDismiss?() }
+    }
+
+    private func cancelPendingResign() {
+        pendingResign?.cancel()
+        pendingResign = nil
+    }
+
+    /// The panel is non-activating, so it can take key back over whatever app macOS just
+    /// activated — the same way `show()` takes it over the app it opens on. That app is
+    /// the host from here on, so a second quit is handled the same way.
+    private func reclaimKey() {
+        guard let panel = window else { return }
+        hostApp = NSWorkspace.shared.frontmostApplication
+        panel.makeKey()
+        if panel.firstResponder !== input.currentEditor() { panel.makeFirstResponder(input) }
+    }
+
+    /// `isTerminated` is updated from a workspace notification that can trail the
+    /// activation it caused; `kill(pid, 0)` asks the kernel directly.
+    private static func hasQuit(_ app: NSRunningApplication) -> Bool {
+        app.isTerminated || (kill(app.processIdentifier, 0) != 0 && errno == ESRCH)
+    }
+
+    /// Normal-layer windows only: menu-bar extras, panels and the desktop sit on other
+    /// layers, and an app showing nothing but those is the one a quit-on-close utility
+    /// is about to quit. Owner and layer need no Screen Recording grant; only titles do.
+    private static func hasWindowsOnScreen(_ app: NSRunningApplication) -> Bool {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else { return true }
+        let pid = app.processIdentifier
+        return list.contains {
+            ($0[kCGWindowOwnerPID as String] as? pid_t) == pid && ($0[kCGWindowLayer as String] as? Int) == 0
+        }
     }
 
     func update(title: String, rows: [DisplayRow]) {
@@ -505,7 +658,7 @@ final class PanelController: NSWindowController, NSWindowDelegate, NSTableViewDa
     /// resolved theme is the one the user is looking at. Under `screens = "all"` every
     /// other display is then washed in its own resolved theme, so one that sets its own
     /// palette, or `tint = false`, keeps that.
-    private func showTint(animated: Bool) {
+    private func showTint(animated: Bool, deferReveal: Bool = false) {
         let spec = theme.tint
         guard spec.isVisible else { return tint.hide(fade: 0) }
         let screens = NSScreen.screens
@@ -519,7 +672,7 @@ final class PanelController: NSWindowController, NSWindowDelegate, NSTableViewDa
                 if own.tint.isVisible { targets.append(.init(frame: screen.frame, theme: own)) }
             }
         }
-        tint.show(targets, animated: animated)
+        tint.show(targets, animated: animated, deferReveal: deferReveal)
     }
 
     /// The card is content-sized like the omarchy menu: it shrinks to the rows it
