@@ -12,8 +12,8 @@
 # release and rewrites both lines here (scripts/bump-cask.sh) on main — that commit
 # is what `brew upgrade` picks up.
 cask "kitsune" do
-  version "0.9.3"
-  sha256 "9fd83ce8565f0c93911c618733cf8910d68fc51580d6419a81f02ddf7083d882"
+  version "0.9.4"
+  sha256 "e2e38c617138e6ae5db9ea1b93601100071529ba683c05bf860b8549978cac8d"
 
   url "https://github.com/mayaanhafeez/app_launcher/releases/download/v#{version}/KitsuneLauncher-v#{version}-macos.zip"
   name "KitsuneLauncher"
