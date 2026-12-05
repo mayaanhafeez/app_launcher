@@ -1,6 +1,6 @@
 # Homebrew cask for KitsuneLauncher, served from this repo as a personal tap:
 #
-#   brew tap mayaanhafeez/kitsune https://github.com/mayaanhafeez/app_launcher
+#   brew tap mayaanhafeez/kitsune https://github.com/mayaanhafeez/kitsune
 #   brew install --cask kitsune
 #
 # It is NOT published to homebrew/cask (it wouldn't pass their review: the app is
@@ -15,10 +15,10 @@ cask "kitsune" do
   version "0.9.4"
   sha256 "e2e38c617138e6ae5db9ea1b93601100071529ba683c05bf860b8549978cac8d"
 
-  url "https://github.com/mayaanhafeez/app_launcher/releases/download/v#{version}/KitsuneLauncher-v#{version}-macos.zip"
+  url "https://github.com/mayaanhafeez/kitsune/releases/download/v#{version}/KitsuneLauncher-v#{version}-macos.zip"
   name "KitsuneLauncher"
   desc "Resident keyboard launcher and nested command menu, driven by Lua"
-  homepage "https://github.com/mayaanhafeez/app_launcher"
+  homepage "https://github.com/mayaanhafeez/kitsune"
 
   # Pre-releases are never written into this file, so the latest *release* is the
   # right thing for `brew livecheck` to compare against.

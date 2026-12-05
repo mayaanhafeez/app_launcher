@@ -126,4 +126,4 @@ the line *after* the mistake — look one item up.
   text) choose what runs. Output fills `{value}` in a node's `on_select`; it never
   names a command itself.
 - Full reference, including every theme token:
-  https://github.com/mayaanhafeez/app_launcher/blob/main/docs/configuration.md
+  https://github.com/mayaanhafeez/kitsune/blob/main/docs/configuration.md

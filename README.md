@@ -26,7 +26,7 @@ reshape the menu endlessly without ever touching Swift.
 ## Install
 
 ```sh
-brew tap mayaanhafeez/kitsune https://github.com/mayaanhafeez/app_launcher
+brew tap mayaanhafeez/kitsune https://github.com/mayaanhafeez/kitsune
 brew install --cask kitsune
 ```
 
@@ -45,7 +45,7 @@ Your config is never touched by an install or an upgrade.
 
 ### From a release zip
 
-Each [release](https://github.com/mayaanhafeez/app_launcher/releases) carries the zip the
+Each [release](https://github.com/mayaanhafeez/kitsune/releases) carries the zip the
 cask installs. Downloaded directly, macOS quarantines it and refuses to open it ("damaged
 and can't be opened" / "cannot verify developer"). Clear the flag yourself — only for a
 build you trust, since no Developer ID vouches for it:
@@ -59,8 +59,8 @@ A zip install has no update path: download the next release the same way.
 ### From source
 
 ```sh
-git clone https://github.com/mayaanhafeez/app_launcher
-cd app_launcher
+git clone https://github.com/mayaanhafeez/kitsune
+cd kitsune
 scripts/build-app.sh
 open .build/KitsuneLauncher.app
 ```
@@ -163,7 +163,7 @@ config without reading the source first:
   action, the sandbox rules a provider has to follow, and how to test it.
 
 ```sh
-claude plugin marketplace add mayaanhafeez/app_launcher
+claude plugin marketplace add mayaanhafeez/kitsune
 claude plugin install kitsune@kitsune
 ```
 
