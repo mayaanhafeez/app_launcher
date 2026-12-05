@@ -80,7 +80,7 @@ Kitsune will ask for two permissions the first time it needs them:
 
 - **Accessibility** — required for the global hotkey to work system-wide.
 - **Automation** — required for AppleScript-driven actions (`applescript` items,
-  Terminal-launched `shell` commands, and anything using the `osascript`/`terminal`
+  `shell` commands sent to Terminal, iTerm or Rex, and anything using the `osascript`/`terminal`
   Lua helpers).
 
 Grant both under System Settings → Privacy & Security. **Expect to be asked again

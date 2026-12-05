@@ -180,11 +180,23 @@ multi-line script had `read` swallow its own next line). `eval` runs it in the T
 leaves stdin on the tty — and because that shell is interactive, it is also what makes zsh print `read`'s `?prompt`.
 
 `terminalLaunch(_:spec:)` decides *where* that script goes, and the two families it returns are not variants of one
-command line. Terminal and iTerm are **scripted** — `do script` / `write text` puts the command into a window already
-running an interactive shell, which is the whole reason the encoding above exists. Every other terminal is **spawned**
-through `open -na <app> --args`, where argv is exact and the command needs no encoding at all; the `-i` in the default
-`-e {shell} -ic {command}` is what keeps prompts printing there. Adding a terminal means adding a line to
-`TerminalSpec.knownArguments`, not a code path, and `args` in the config is the escape hatch for one that isn't listed.
+command line. Terminal, iTerm and Rex are **scripted** — `do script` / `write text` / `run command` puts the command
+into a window already running an interactive shell, which is the whole reason the encoding above exists. Every other
+terminal is **spawned** through `open -na <app> --args`, where argv is exact and the command needs no encoding at all;
+the `-i` in the default `-e {shell} -ic {command}` is what keeps prompts printing there. Adding a terminal means adding a
+line to `TerminalSpec.knownArguments`, not a code path, and `args` in the config is the escape hatch for one that isn't
+listed — unless, like Rex, the app ignores its argv; then it needs its own script beside `iTermScript`. Rex's opens a new
+window (which brings a fresh session) and runs the command there, never on a remote host — a remote or missing
+session falls back to `new session`, which need not get a window. The command's tab closes the session's spare shell
+tab itself, by id through the `rex` CLI Rex puts in its terminals (`REX_BIN_DIR`, `REX_BLOCK`), scoped to its own
+session, and only when the session is provably the script's (returned by `new session`, or the only session that
+appeared since the script began), and `exit`s when the command ends. Never close anything through `perform` (Close Other Tabs, Close Window):
+like every `perform` it acts on "the window used last", so a window switch at the wrong instant closes the user's
+tabs or window. That is also why the window outlives its session — Rex repoints it rather than closing it, and the
+docs tell users to set Rex's "Closing last tab" to Close session and close the window themselves. Rex launches (only) are serialized (`rexLaunchQueue`, `TerminalSpec.serializesLaunches`) because it opens a window
+and then waits for the session "the window used last" shows, which two overlapping launches would race over. Rex's
+`rex run` CLI looks like the argv route and is not: the binary is not on a launcher's PATH, a bare `rex run` refuses to
+choose between several open sessions, and showing the session it chose needs Rex's Remote Control setting.
 The spec is held in a process-wide `activeTerminal()` rather than on `LuaRuntime` because `terminalRun` is a bare C
 function pointer with nowhere to hang a reference — `publishSettings` replaces it on every reload, including the
 `Settings()` a missing config publishes, which is what puts Terminal.app back.

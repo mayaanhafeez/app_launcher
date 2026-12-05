@@ -495,18 +495,19 @@ written on disk.
 
 ```lua
 terminal = "Terminal",   -- default
-terminal = "Ghostty",    -- or "iTerm", "kitty", "WezTerm", "Alacritty", ...
+terminal = "Ghostty",    -- or "iTerm", "Rex", "kitty", "WezTerm", "Alacritty", ...
 terminal = { app = "Rio", args = { "-e", "{shell}", "-ic", "{command}" }, shell = "/bin/zsh" },
 ```
 
 Which terminal a `shell = "..."` item — and the `terminal(cmd)` / `run(cmd)` Lua
 globals — opens in. There are two ways in, and Kitsune picks by app name:
 
-- **Terminal and iTerm are scripted.** The command is typed into a window that is
-  already running your interactive shell (`do script` for Terminal, `write text`
-  for iTerm), which is what keeps an interactive `read -r '?Prompt: ' var`
-  working. It travels Base64-encoded inside the AppleScript, so quotes, newlines,
-  pipes and redirects survive intact.
+- **Terminal, iTerm and Rex are scripted.** The command is typed into a window
+  that is already running your interactive shell (`do script` for Terminal,
+  `write text` for iTerm, `run command` for Rex), which is what keeps an
+  interactive `read -r '?Prompt: ' var` working. It travels Base64-encoded
+  inside the AppleScript, so quotes, newlines, pipes and redirects survive
+  intact. Rex works a little differently — see [Rex](#rex) below.
 - **Everything else is spawned** with `open -na <app> --args …`, where argv is
   passed exactly and the command needs no quoting at all. Kitsune knows the flags
   for the common terminals; the majority take `-e <shell> -ic <command>`, which is
@@ -515,7 +516,7 @@ globals — opens in. There are two ways in, and Kitsune picks by app name:
 `args` spells that argv out for a terminal whose flags differ. `{shell}` and
 `{command}` are substituted, each into a single argument. Setting `args` also
 *forces* the spawned path, so it is the way to bypass AppleScript for an app that
-would otherwise be scripted.
+would otherwise be scripted (not for Rex — see [Rex](#rex)).
 
 `shell` is the shell the spawned path runs the command in; empty — the default —
 resolves to your `$SHELL`, falling back to `/bin/zsh`. The `-i` in the default
@@ -524,6 +525,40 @@ non-interactive shell prints no prompts, so a `read` would sit there silently.
 
 Unrelated to `commands = { shell = ... }`, which is the shell that runs
 `command = "..."` rows for their output and never opens a window.
+
+#### Rex
+
+```lua
+terminal = "Rex",
+```
+
+Each command normally opens a new Rex window with a new session of its own,
+holding just the command's tab. When the command finishes, that tab exits.
+
+**Set Rex → Settings → Interface → Closing tabs → Closing last tab to "Close
+session".** Rex's default, "Keep session", leaves the session open with no tabs
+once the command finishes, showing an "Empty session" screen. With "Close
+session", the session ends with its last tab.
+
+Known limitations, all from what Rex lets another app do:
+
+- **The window is left open.** When the session ends, Rex points its window at
+  another session rather than closing it, so close it yourself (⇧⌘W). Kitsune
+  never closes a Rex window: Rex can only close whichever window was used last,
+  not a named one, and after a long command that may well be one of yours.
+- **Output does not stay on screen.** The tab ends with the command, so read the
+  output before it finishes, or end the `shell` row with something that waits,
+  such as `; read -k '?Done. Press a key.'`.
+- **The new session's own shell tab is closed by the command's tab**, through
+  the `rex` CLI Rex provides inside its terminals, and only ever within that
+  tab's own session, and only when that is the single other tab there.
+- **Sometimes not a window of its own.** If Rex would open the new window on a
+  remote host, if its session never appears, or if you open a Rex session
+  yourself at the same moment a command launches, the command runs instead in a
+  new session on this Mac that Rex hands back directly — never remotely, and
+  never in a session of yours — which may not get a window of its own.
+- **`args` does nothing for Rex** — Rex.app ignores its launch arguments, so
+  with `args` set it opens without running anything.
 
 ### `login_item`
 

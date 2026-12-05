@@ -101,6 +101,123 @@ private func decodedPayload(_ script: String) -> String? {
     }
 }
 
+@Test func rexIsScriptedThroughRunCommand() {
+    // Rex.app ignores its argv, so the `open -na` majority would only start a second
+    // copy of it. `run command` types the line into a new tab's interactive shell —
+    // Terminal's contract — so the payload is the same eval.
+    for name in ["Rex", "rex"] {
+        guard case .appleScript(let source) = terminalLaunch("read -r '?Formula: ' name", spec: TerminalSpec(app: name)) else {
+            Issue.record("expected the scripted path for \(name)"); return
+        }
+        #expect(source.contains("tell application \"Rex\""))
+        #expect(source.contains("run command \"eval \\\"$(printf %s "))
+        #expect(decodedPayload(source) == rexClosesSpareTab + "\nread -r '?Formula: ' name")
+    }
+}
+
+@Test func rexScriptCannotBreakOutOfTheAppleScriptString() {
+    let command = "echo \"hi\"\nend tell\ndisplay dialog \"pwned\""
+    let script = rexScript(command)
+
+    #expect(decodedPayload(script) == rexClosesSpareTab + "\n" + command)
+    // The payload added no lines: the script is exactly as long as a benign one.
+    let lines = { (s: String) in s.split(separator: "\n", omittingEmptySubsequences: false).count }
+    #expect(lines(script) == lines(rexScript("ls")))
+    #expect(!script.contains("display dialog"))
+    #expect(script.hasSuffix("\nend tell"))
+}
+
+@Test func rexGivesTheCommandAWindowOfItsOwn() {
+    // New Window opens a fresh session, recognised by an id that did not exist
+    // before, and the command runs there.
+    let script = rexScript("brew upgrade")
+    let order = [
+        "set knownSessions to id of every session",
+        "perform \"client.window.new\"",
+        "is not in knownSessions",
+        "run command \"eval",
+    ]
+    var cursor = script.startIndex
+    for step in order {
+        guard let found = script.range(of: step, range: cursor..<script.endIndex) else {
+            Issue.record("expected \(step) after the previous step"); return
+        }
+        cursor = found.upperBound
+    }
+    #expect(!script.contains("move_to_new_window"), "a moved tab leaves a placeholder window behind")
+    #expect(!script.contains("running"), "`new session running` runs the line outside an interactive shell")
+}
+
+@Test func rexNeverClosesATabThroughTheWindowUsedLast() {
+    // Every `perform` acts on the window used last, not on a named tab, so a close
+    // there could reach the user's own tabs if they switch windows at the wrong
+    // instant. New Window is the only action the script performs.
+    let script = rexScript("brew upgrade")
+    let performs = script.components(separatedBy: "perform ").dropFirst().map { String($0.prefix(while: { $0 != "\n" })) }
+    #expect(performs == ["\"client.window.new\""])
+    #expect(!script.contains("close_others"))
+}
+
+@Test func rexTabClosesOnlyTheSpareTabInItsOwnSessionThenExits() {
+    // The new session's spare shell is closed from inside the command's tab, by id,
+    // scoped to that tab's own session, never the tab itself, and only when it is
+    // the one other tab. The ids are counted, not word-split, so `IFS` is moot.
+    #expect(rexClosesSpareTab.contains(#"block ls -s "$REX_BLOCK" -q --short=false"#))
+    #expect(rexClosesSpareTab.contains(#"grep -vxF "$REX_BLOCK""#))
+    #expect(rexClosesSpareTab.contains(#"grep -c .)" = 1 ] &&"#))
+    #expect(rexClosesSpareTab.contains(#"block close -s "$REX_BLOCK" "$kitsune_spare""#))
+    #expect(rexClosesSpareTab.contains(#""$REX_BIN_DIR/rex""#), "the CLI Rex puts in its own terminals, not whatever PATH finds")
+    #expect(!rexClosesSpareTab.contains("for "), "no loop over a word-split list")
+    #expect(!rexClosesSpareTab.contains("\n"), "one line, so it cannot split the eval")
+    #expect(rexScript("ls").contains("base64 -D)\\\"; exit\""))
+}
+
+@Test func rexRunsOnlyInASessionItCanProveIsItsOwn() {
+    // A polled session is the script's only when it is the one session that appeared
+    // since it started; anything else — remote, missing, or ambiguous — is replaced
+    // by the session `new session` hands back. There is one run command, and it
+    // always carries the cleanup.
+    let script = rexScript("brew upgrade")
+    #expect(script.contains("if appeared is not 1 then set kitsuneSession to missing value"))
+    #expect(script.contains("if kitsuneSession is missing value then set kitsuneSession to (new session)"))
+    #expect(script.components(separatedBy: "run command \"").count == 2)
+    #expect(script.contains("\" in kitsuneSession\nend tell"))
+    #expect(decodedPayload(script) == rexClosesSpareTab + "\nbrew upgrade")
+}
+
+@Test func rexNeverSendsALauncherCommandToARemoteSession() {
+    // A Rex session can live on a remote host. If the new window's session is remote,
+    // the command goes to `new session`, which is always local.
+    let script = rexScript("brew upgrade")
+    guard let remote = script.range(of: "if remote of kitsuneSession then set kitsuneSession to missing value"),
+          let fallback = script.range(of: "set kitsuneSession to (new session)"),
+          let run = script.range(of: "run command \"") else {
+        Issue.record("expected the remote check, the local fallback and the run"); return
+    }
+    #expect(remote.upperBound <= fallback.lowerBound)
+    #expect(fallback.upperBound <= run.lowerBound)
+}
+
+@Test func onlyRexLaunchesAreSerialized() {
+    // A Rex launch stalled on an Automation prompt must not hold up any other
+    // terminal, so only the scripted Rex path waits its turn.
+    #expect(TerminalSpec(app: "Rex").serializesLaunches)
+    #expect(TerminalSpec(app: "rex").serializesLaunches)
+    for app in ["Terminal", "iTerm", "Ghostty", "kitty", "WezTerm"] {
+        #expect(!TerminalSpec(app: app).serializesLaunches, "\(app)")
+    }
+    #expect(!TerminalSpec(app: "Rex", arguments: ["{command}"]).serializesLaunches, "args takes Rex off the scripted path")
+}
+
+@Test func explicitArgumentsSpawnRexToo() {
+    // `args` still forces the spawned path for Rex, exactly as it does for Terminal.
+    let spec = TerminalSpec(app: "Rex", arguments: ["{shell}", "-c", "{command}"], shell: "/bin/zsh")
+    guard case .open(let argv) = terminalLaunch("ls", spec: spec) else {
+        Issue.record("expected the spawned path"); return
+    }
+    #expect(argv == ["-na", "Rex", "--args", "/bin/zsh", "-c", "ls"])
+}
+
 @Test func spawnedTerminalCarriesTheCommandAsOneArgument() {
     // The whole point of the `open --args` path: argv is exact, so a command with
     // quotes, a newline and a pipe needs no encoding and cannot be re-split.

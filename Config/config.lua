@@ -117,10 +117,10 @@ return load {
   -- Quiet period after a config-file change before reloading.
   watch = { debounce = 0.08 },
 
-  -- Which terminal a `shell = ...` item opens in. Terminal and iTerm are driven by
+  -- Which terminal a `shell = ...` item opens in. Terminal, iTerm and Rex are driven by
   -- AppleScript, which types the command into a window already running your interactive
-  -- shell. Everything else is launched with `open -na <app> --args`, and Kitsune knows
-  -- the flags for the common ones. For anything else, spell the argv out -- `{shell}`
+  -- shell. Rex wants one of its own settings changed: see "Rex" in docs/configuration.md. Everything else is launched with `open -na <app> --args`,
+  -- and Kitsune knows the flags for the common ones. For anything else, spell the argv out -- `{shell}`
   -- and `{command}` are substituted, and `{command}` arrives as one argument:
   --   terminal = { app = "Rio", args = { "-e", "{shell}", "-ic", "{command}" } },
   terminal = "Terminal",

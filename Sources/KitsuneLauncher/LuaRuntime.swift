@@ -86,6 +86,94 @@ func iTermScript(_ command: String) -> String {
     """
 }
 
+/// Rex's `run command` opens a tab and types the line into that tab's interactive
+/// login shell, which keeps it open afterwards. That is `do script`'s contract, so
+/// the payload is the same `eval` one: stdin stays on the tab's tty for `read`.
+///
+/// Every other terminal gives a `shell` row a window of its own, and so does this:
+/// Rex's New Window opens a window on a fresh session, and the command runs in that
+/// session. The new session is told apart from every other by its id — the script
+/// waits until the session Rex shows is one that did not exist before.
+///
+/// The session should be the command's alone, and end when it does. So the tab
+/// first closes the shell tab Rex opens a new session with — by exact id, through
+/// the `rex` CLI Rex puts in each of its terminals (`REX_BIN_DIR`, `REX_BLOCK`), and
+/// only in that tab's own session. That is the one safe way to close it: Close Other
+/// Tabs, like every `perform`, acts on whichever window was used last, so a user
+/// switching Rex windows at the wrong instant would lose tabs of their own. Then the
+/// command runs and the shell exits. With Rex's "Closing last tab" set to Close
+/// session, that ends the session; with Rex's default, Keep session, the session
+/// stays open with no tabs. Either way Rex keeps the window, pointing it at another
+/// session — Kitsune never closes one, since Close Window is a `perform` too.
+///
+/// The command only runs in a session that is the script's own: the new window's
+/// session when it is the one and only session that appeared since the script
+/// started, and otherwise one `new session` hands back by id. The cleanup itself
+/// refuses unless there is exactly one other tab. What is left is a user acting
+/// *inside the new window* within the few milliseconds before the command's tab
+/// starts — showing another session there, or replacing its startup shell — which
+/// AppleScript cannot rule out: it can see neither tab ids nor which session a
+/// window was opened with.
+///
+/// Rex's other ways in each fall short: `run command` on its own adds a tab to
+/// whatever window is showing a session; Move Tab to New Window, run straight after,
+/// leaves a "this tab is open in another window" placeholder behind when two
+/// commands follow each other; `new session` only replaces the view in the window
+/// used last; and `new session running` runs the line outside an interactive shell
+/// and closes as it exits.
+///
+/// A launcher row is a command for *this* Mac (`brew`, `open`, `base64 -D`), and a
+/// Rex session can live on a remote host. So if the new window's session is remote
+/// — or never appears — the command goes to `new session` instead, which is always
+/// local.
+///
+/// Its `rex run` CLI was the other way in and is worse on every count: the binary
+/// lives inside an Application Support bundle rather than on a launcher's PATH, a
+/// bare `rex run` refuses to pick when more than one session is open, and showing
+/// the session it did pick needs Remote Control switched on in Rex's settings.
+/// What the Rex tab runs before the command, when its session is the script's own:
+/// close the one other tab in this tab's session, the spare shell, by id. One line,
+/// so it cannot split the `eval`, and no word-splitting, so a user's `IFS` cannot
+/// change what it closes: the ids are counted with `grep -c`, and anything but
+/// exactly one other tab closes nothing.
+let rexClosesSpareTab = #"kitsune_spare=$("$REX_BIN_DIR/rex" block ls -s "$REX_BLOCK" -q --short=false 2>/dev/null | grep -vxF "$REX_BLOCK"); [ "$(printf '%s\n' "$kitsune_spare" | grep -c .)" = 1 ] && "$REX_BIN_DIR/rex" block close -s "$REX_BLOCK" "$kitsune_spare" </dev/null >/dev/null 2>&1; unset kitsune_spare"#
+
+func rexScript(_ command: String) -> String {
+    // `exit` after the command, so the tab ends when the command does.
+    let line = ScriptAction.appleScriptQuoted(evalPayload(rexClosesSpareTab + "\n" + command) + "; exit")
+    return """
+    tell application "Rex"
+    activate
+    set knownSessions to id of every session
+    perform "client.window.new"
+    set kitsuneSession to missing value
+    repeat 40 times
+    set shownSession to current session
+    if shownSession is not missing value then
+    if (id of shownSession) is not in knownSessions then
+    set kitsuneSession to shownSession
+    exit repeat
+    end if
+    end if
+    delay 0.05
+    end repeat
+    if kitsuneSession is not missing value then
+    if remote of kitsuneSession then set kitsuneSession to missing value
+    end if
+    if kitsuneSession is not missing value then
+    set appeared to 0
+    set sessionIDs to id of every session
+    repeat with sessionID in sessionIDs
+    if (contents of sessionID) is not in knownSessions then set appeared to appeared + 1
+    end repeat
+    if appeared is not 1 then set kitsuneSession to missing value
+    end if
+    if kitsuneSession is missing value then set kitsuneSession to (new session)
+    run command "\(line)" in kitsuneSession
+    end tell
+    """
+}
+
 /// Where a `shell = ...` command is sent, and how. Kept a value — like `ScriptAction`
 /// and `RowAction` — so the whole mapping from a `TerminalSpec` to a process is
 /// testable without spawning one.
@@ -108,7 +196,11 @@ func terminalLaunch(_ command: String, spec: TerminalSpec) -> TerminalLaunch {
     // An explicit `args` is what forces the spawned path: a user who wrote an argv
     // template for an app meant it to be used, even for one Kitsune would script.
     if spec.arguments.isEmpty, TerminalSpec.scripted.contains(name) {
-        return .appleScript(name.hasPrefix("iterm") ? iTermScript(command) : terminalScript(command))
+        switch name {
+        case "rex": return .appleScript(rexScript(command))
+        case _ where name.hasPrefix("iterm"): return .appleScript(iTermScript(command))
+        default: return .appleScript(terminalScript(command))
+        }
     }
     let template = spec.arguments.isEmpty
         ? (TerminalSpec.knownArguments[name] ?? TerminalSpec.defaultArguments)
@@ -140,6 +232,13 @@ func activeTerminal() -> TerminalSpec {
     return terminalSpecStorage
 }
 
+/// Rex launches run one at a time, each to completion. Rex's script opens a window
+/// and then waits for the session it shows, so two `shell` rows fired close together
+/// could interleave and one script take the other's brand-new session for its own.
+/// Only Rex: a Rex launch held up by an unanswered Automation prompt must not hold
+/// up a Terminal, iTerm or spawned launch, none of which needs this.
+private let rexLaunchQueue = DispatchQueue(label: "kitsune.terminal.rex")
+
 private func launchTerminal(_ command: String) {
     let spec = activeTerminal()
     NSLog("KitsuneLauncher terminal (%@): %@", spec.app, command)
@@ -152,7 +251,18 @@ private func launchTerminal(_ command: String) {
         task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         task.arguments = argv
     }
-    do { try task.run() } catch { NSLog("KitsuneLauncher terminal failed: %@", error.localizedDescription) }
+    guard spec.serializesLaunches else {
+        do { try task.run() } catch { NSLog("KitsuneLauncher terminal failed: %@", error.localizedDescription) }
+        return
+    }
+    rexLaunchQueue.async {
+        do {
+            try task.run()
+            task.waitUntilExit()
+        } catch {
+            NSLog("KitsuneLauncher terminal failed: %@", error.localizedDescription)
+        }
+    }
 }
 
 private func launchAppleScript(_ source: String) {
