@@ -198,6 +198,17 @@ private func decodedPayload(_ script: String) -> String? {
     #expect(fallback.upperBound <= run.lowerBound)
 }
 
+@Test func onlyRexLaunchesAreSerialized() {
+    // A Rex launch stalled on an Automation prompt must not hold up any other
+    // terminal, so only the scripted Rex path waits its turn.
+    #expect(TerminalSpec(app: "Rex").serializesLaunches)
+    #expect(TerminalSpec(app: "rex").serializesLaunches)
+    for app in ["Terminal", "iTerm", "Ghostty", "kitty", "WezTerm"] {
+        #expect(!TerminalSpec(app: app).serializesLaunches, "\(app)")
+    }
+    #expect(!TerminalSpec(app: "Rex", arguments: ["{command}"]).serializesLaunches, "args takes Rex off the scripted path")
+}
+
 @Test func explicitArgumentsSpawnRexToo() {
     // `args` still forces the spawned path for Rex, exactly as it does for Terminal.
     let spec = TerminalSpec(app: "Rex", arguments: ["{shell}", "-c", "{command}"], shell: "/bin/zsh")

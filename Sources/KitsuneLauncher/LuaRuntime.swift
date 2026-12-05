@@ -232,11 +232,12 @@ func activeTerminal() -> TerminalSpec {
     return terminalSpecStorage
 }
 
-/// Terminal launches run one at a time, each to completion. Rex's script opens a
-/// window and then waits for the session it shows, so two `shell` rows fired close
-/// together could interleave and one script take the other's brand-new session for
-/// its own. Waiting is cheap: every script returns as soon as its window exists.
-private let terminalLaunchQueue = DispatchQueue(label: "kitsune.terminal")
+/// Rex launches run one at a time, each to completion. Rex's script opens a window
+/// and then waits for the session it shows, so two `shell` rows fired close together
+/// could interleave and one script take the other's brand-new session for its own.
+/// Only Rex: a Rex launch held up by an unanswered Automation prompt must not hold
+/// up a Terminal, iTerm or spawned launch, none of which needs this.
+private let rexLaunchQueue = DispatchQueue(label: "kitsune.terminal.rex")
 
 private func launchTerminal(_ command: String) {
     let spec = activeTerminal()
@@ -250,7 +251,11 @@ private func launchTerminal(_ command: String) {
         task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         task.arguments = argv
     }
-    terminalLaunchQueue.async {
+    guard spec.serializesLaunches else {
+        do { try task.run() } catch { NSLog("KitsuneLauncher terminal failed: %@", error.localizedDescription) }
+        return
+    }
+    rexLaunchQueue.async {
         do {
             try task.run()
             task.waitUntilExit()

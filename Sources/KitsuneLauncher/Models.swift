@@ -391,6 +391,10 @@ struct TerminalSpec: Sendable, Equatable {
     /// ignores its argv, so `open -na Rex --args` would only start a second copy.
     static let scripted: Set<String> = ["terminal", "apple terminal", "iterm", "iterm2", "rex"]
 
+    /// Whether launches into this terminal must run one at a time. Only Rex's script
+    /// reads back state another launch could be changing — see `rexScript`.
+    var serializesLaunches: Bool { arguments.isEmpty && app.lowercased() == "rex" }
+
     /// argv templates for the terminals whose flags differ from the `-e` majority.
     /// Adding a terminal means adding a line here, not a code path.
     static let knownArguments: [String: [String]] = [
