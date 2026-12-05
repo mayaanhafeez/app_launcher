@@ -111,7 +111,7 @@ private func decodedPayload(_ script: String) -> String? {
         }
         #expect(source.contains("tell application \"Rex\""))
         #expect(source.contains("run command \"eval \\\"$(printf %s "))
-        #expect(decodedPayload(source) == rexClosesSiblingTabs + "\nread -r '?Formula: ' name")
+        #expect(decodedPayload(source) == rexClosesSpareTab + "\nread -r '?Formula: ' name")
     }
 }
 
@@ -119,7 +119,7 @@ private func decodedPayload(_ script: String) -> String? {
     let command = "echo \"hi\"\nend tell\ndisplay dialog \"pwned\""
     let script = rexScript(command)
 
-    #expect(decodedPayload(script) == rexClosesSiblingTabs + "\n" + command)
+    #expect(decodedPayload(script) == rexClosesSpareTab + "\n" + command)
     // The payload added no lines: the script is exactly as long as a benign one.
     let lines = { (s: String) in s.split(separator: "\n", omittingEmptySubsequences: false).count }
     #expect(lines(script) == lines(rexScript("ls")))
@@ -158,16 +158,35 @@ private func decodedPayload(_ script: String) -> String? {
     #expect(!script.contains("close_others"))
 }
 
-@Test func rexTabClosesOnlyItsOwnSessionsOtherTabsThenExits() {
-    // The new session's spare shell tab is closed from inside the command's tab, by
-    // id, scoped to that tab's own session, and never the tab itself. The shell then
-    // exits when the command does, so the window can close with the session.
-    #expect(rexClosesSiblingTabs.contains("block ls -s \"$REX_BLOCK\" -q --short=false"))
-    #expect(rexClosesSiblingTabs.contains("[ \"$kitsune_block\" = \"$REX_BLOCK\" ] ||"))
-    #expect(rexClosesSiblingTabs.contains("block close -s \"$REX_BLOCK\" \"$kitsune_block\""))
-    #expect(rexClosesSiblingTabs.contains("\"$REX_BIN_DIR/rex\""), "the CLI Rex puts in its own terminals, not whatever PATH finds")
-    #expect(!rexClosesSiblingTabs.contains("\n"), "one line, so it cannot split the eval")
+@Test func rexTabClosesOnlyTheSpareTabInItsOwnSessionThenExits() {
+    // The new session's spare shell is closed from inside the command's tab, by id,
+    // scoped to that tab's own session, never the tab itself, and only when it is
+    // the one other tab. The ids are counted, not word-split, so `IFS` is moot.
+    #expect(rexClosesSpareTab.contains(#"block ls -s "$REX_BLOCK" -q --short=false"#))
+    #expect(rexClosesSpareTab.contains(#"grep -vxF "$REX_BLOCK""#))
+    #expect(rexClosesSpareTab.contains(#"grep -c .)" = 1 ] &&"#))
+    #expect(rexClosesSpareTab.contains(#"block close -s "$REX_BLOCK" "$kitsune_spare""#))
+    #expect(rexClosesSpareTab.contains(#""$REX_BIN_DIR/rex""#), "the CLI Rex puts in its own terminals, not whatever PATH finds")
+    #expect(!rexClosesSpareTab.contains("for "), "no loop over a word-split list")
+    #expect(!rexClosesSpareTab.contains("\n"), "one line, so it cannot split the eval")
     #expect(rexScript("ls").contains("base64 -D)\\\"; exit\""))
+}
+
+@Test func rexCleansUpOnlyASessionItCanProveIsItsOwn() {
+    // `new session` hands back the script's own session. A polled one is the
+    // script's only when it is the one session that appeared since it started —
+    // otherwise the user may have opened it, and the command runs without cleanup.
+    let script = rexScript("brew upgrade")
+    let payloads = script.components(separatedBy: "run command \"").dropFirst().map { line -> String in
+        decodedPayload(String(line)) ?? ""
+    }
+    #expect(payloads.count == 3)
+    #expect(script.contains("run command \"") && script.contains("in (new session)"))
+    #expect(script.contains("if appeared is 1 then"))
+    guard payloads.count == 3 else { return }
+    #expect(payloads[0] == rexClosesSpareTab + "\nbrew upgrade", "new session: ours")
+    #expect(payloads[1] == rexClosesSpareTab + "\nbrew upgrade", "the only new session: ours")
+    #expect(payloads[2] == "brew upgrade", "ambiguous: no cleanup")
 }
 
 @Test func rexNeverSendsALauncherCommandToARemoteSession() {

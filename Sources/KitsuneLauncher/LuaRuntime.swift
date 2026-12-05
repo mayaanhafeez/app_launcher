@@ -95,15 +95,22 @@ func iTermScript(_ command: String) -> String {
 /// session. The new session is told apart from every other by its id — the script
 /// waits until the session Rex shows is one that did not exist before.
 ///
-/// The window should be the command's alone, and gone once it finishes. So the tab
-/// first closes every other tab in its own session — the shell Rex opens a new
-/// session with — by exact id, through the `rex` CLI Rex puts in each of its
-/// terminals (`REX_BIN_DIR`, `REX_BLOCK`). That is the one safe way to close it:
-/// Close Other Tabs, like every `perform`, acts on whichever window was used last,
-/// so a user switching Rex windows at the wrong instant would lose tabs of their
-/// own. Then the command runs, and the shell exits. With Rex's "Closing last tab"
-/// set to Close session, that last tab exiting ends the session and its window;
-/// with Rex's default, Keep session, the window stays on an empty session.
+/// The session should be the command's alone, and end when it does. So the tab
+/// first closes the shell tab Rex opens a new session with — by exact id, through
+/// the `rex` CLI Rex puts in each of its terminals (`REX_BIN_DIR`, `REX_BLOCK`), and
+/// only in that tab's own session. That is the one safe way to close it: Close Other
+/// Tabs, like every `perform`, acts on whichever window was used last, so a user
+/// switching Rex windows at the wrong instant would lose tabs of their own. Then the
+/// command runs and the shell exits. With Rex's "Closing last tab" set to Close
+/// session, that ends the session; with Rex's default, Keep session, the session
+/// stays open with no tabs. Either way Rex keeps the window, pointing it at another
+/// session — Kitsune never closes one, since Close Window is a `perform` too.
+///
+/// The cleanup runs only when the session is provably the script's: it came back
+/// from `new session`, or it is the one and only session that appeared since the
+/// script started. A user opening a session of their own in that same instant makes
+/// the second test fail, and the command then runs without closing anything. The
+/// cleanup itself also refuses unless there is exactly one other tab.
 ///
 /// Rex's other ways in each fall short: `run command` on its own adds a tab to
 /// whatever window is showing a session; Move Tab to New Window, run straight after,
@@ -121,19 +128,17 @@ func iTermScript(_ command: String) -> String {
 /// lives inside an Application Support bundle rather than on a launcher's PATH, a
 /// bare `rex run` refuses to pick when more than one session is open, and showing
 /// the session it did pick needs Remote Control switched on in Rex's settings.
-/// What the Rex tab runs before the command: close every other tab in this tab's
-/// own session, by id. Only ever its own session — `-s "$REX_BLOCK"` — which the
-/// script has just made.
-let rexClosesSiblingTabs = """
-for kitsune_block in $("$REX_BIN_DIR/rex" block ls -s "$REX_BLOCK" -q --short=false 2>/dev/null); do \
-[ "$kitsune_block" = "$REX_BLOCK" ] || "$REX_BIN_DIR/rex" block close -s "$REX_BLOCK" "$kitsune_block" 2>/dev/null; \
-done
-"""
+/// What the Rex tab runs before the command, when its session is the script's own:
+/// close the one other tab in this tab's session, the spare shell, by id. One line,
+/// so it cannot split the `eval`, and no word-splitting, so a user's `IFS` cannot
+/// change what it closes: the ids are counted with `grep -c`, and anything but
+/// exactly one other tab closes nothing.
+let rexClosesSpareTab = #"kitsune_spare=$("$REX_BIN_DIR/rex" block ls -s "$REX_BLOCK" -q --short=false 2>/dev/null | grep -vxF "$REX_BLOCK"); [ "$(printf '%s\n' "$kitsune_spare" | grep -c .)" = 1 ] && "$REX_BIN_DIR/rex" block close -s "$REX_BLOCK" "$kitsune_spare" </dev/null >/dev/null 2>&1; unset kitsune_spare"#
 
 func rexScript(_ command: String) -> String {
     // `exit` after the command, so the tab ends when the command does.
-    let line = evalPayload(rexClosesSiblingTabs + "\n" + command) + "; exit"
-    let quoted = ScriptAction.appleScriptQuoted(line)
+    let owned = ScriptAction.appleScriptQuoted(evalPayload(rexClosesSpareTab + "\n" + command) + "; exit")
+    let unowned = ScriptAction.appleScriptQuoted(evalPayload(command) + "; exit")
     return """
     tell application "Rex"
     activate
@@ -154,9 +159,18 @@ func rexScript(_ command: String) -> String {
     if remote of kitsuneSession then set kitsuneSession to missing value
     end if
     if kitsuneSession is missing value then
-    run command "\(quoted)" in (new session)
+    run command "\(owned)" in (new session)
     else
-    run command "\(quoted)" in kitsuneSession
+    set appeared to 0
+    set sessionIDs to id of every session
+    repeat with sessionID in sessionIDs
+    if (contents of sessionID) is not in knownSessions then set appeared to appeared + 1
+    end repeat
+    if appeared is 1 then
+    run command "\(owned)" in kitsuneSession
+    else
+    run command "\(unowned)" in kitsuneSession
+    end if
     end if
     end tell
     """

@@ -189,7 +189,8 @@ listed — unless, like Rex, the app ignores its argv; then it needs its own scr
 window (which brings a fresh session) and runs the command there, never on a remote host — a remote or missing
 session falls back to `new session`, which need not get a window. The command's tab closes the session's spare shell
 tab itself, by id through the `rex` CLI Rex puts in its terminals (`REX_BIN_DIR`, `REX_BLOCK`), scoped to its own
-session, and `exit`s when the command ends. Never close anything through `perform` (Close Other Tabs, Close Window):
+session, and only when the session is provably the script's (returned by `new session`, or the only session that
+appeared since the script began), and `exit`s when the command ends. Never close anything through `perform` (Close Other Tabs, Close Window):
 like every `perform` it acts on "the window used last", so a window switch at the wrong instant closes the user's
 tabs or window. That is also why the window outlives its session — Rex repoints it rather than closing it, and the
 docs tell users to set Rex's "Closing last tab" to Close session and close the window themselves. Terminal launches are serialized (`terminalLaunchQueue`) because it opens a window

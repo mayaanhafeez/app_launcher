@@ -532,8 +532,8 @@ Unrelated to `commands = { shell = ... }`, which is the shell that runs
 terminal = "Rex",
 ```
 
-Each command opens a new Rex window with a new session of its own, holding just
-the command's tab. When the command finishes, that tab exits.
+Each command normally opens a new Rex window with a new session of its own,
+holding just the command's tab. When the command finishes, that tab exits.
 
 **Set Rex → Settings → Interface → Closing tabs → Closing last tab to "Close
 session".** Rex's default, "Keep session", leaves the session open with no tabs
@@ -543,15 +543,17 @@ session", the session ends with its last tab.
 Known limitations, all from what Rex lets another app do:
 
 - **The window is left open.** When the session ends, Rex points its window at
-  another session rather than closing it, so close it yourself (⇧⌘W). Rex can
-  only close whichever window was used last, not a named one — if you had moved
-  to another Rex window while a long command ran, Kitsune would close yours.
+  another session rather than closing it, so close it yourself (⇧⌘W). Kitsune
+  never closes a Rex window: Rex can only close whichever window was used last,
+  not a named one, and after a long command that may well be one of yours.
 - **Output does not stay on screen.** The tab ends with the command, so read the
   output before it finishes, or end the `shell` row with something that waits,
   such as `; read -k '?Done. Press a key.'`.
 - **The new session's own shell tab is closed by the command's tab**, through
   the `rex` CLI Rex provides inside its terminals, and only ever within that
-  tab's own session.
+  tab's own session. It is skipped — leaving that shell tab, and so the session,
+  open — when Kitsune cannot be sure the session is its own: if you open a Rex
+  session yourself at the same moment a command launches.
 - **Never on a remote host.** If Rex would open the new window on a remote host,
   or the window's session never appears, the command runs in a new session on
   this Mac instead, which may not get a window of its own.
