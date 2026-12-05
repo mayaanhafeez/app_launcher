@@ -185,12 +185,14 @@ into a window already running an interactive shell, which is the whole reason th
 terminal is **spawned** through `open -na <app> --args`, where argv is exact and the command needs no encoding at all;
 the `-i` in the default `-e {shell} -ic {command}` is what keeps prompts printing there. Adding a terminal means adding a
 line to `TerminalSpec.knownArguments`, not a code path, and `args` in the config is the escape hatch for one that isn't
-listed — unless, like Rex, the app ignores its argv; then it needs its own script beside `iTermScript`. Rex's normally opens
-a new window (which brings a fresh session), runs the command there, and never runs on a remote host — a remote or
-missing session falls back to `new session`, which need not get a window. It deliberately leaves
-the shell tab the new session opens with: the only way to close it is Close Other Tabs, which like every `perform` acts
-on "the window used last" and cannot name a tab, so a window switch at the wrong instant would close the user's tabs.
-Keep that script non-destructive. Terminal launches are serialized (`terminalLaunchQueue`) because it opens a window
+listed — unless, like Rex, the app ignores its argv; then it needs its own script beside `iTermScript`. Rex's opens a new
+window (which brings a fresh session) and runs the command there, never on a remote host — a remote or missing
+session falls back to `new session`, which need not get a window. The command's tab closes the session's spare shell
+tab itself, by id through the `rex` CLI Rex puts in its terminals (`REX_BIN_DIR`, `REX_BLOCK`), scoped to its own
+session, and `exit`s when the command ends. Never close anything through `perform` (Close Other Tabs, Close Window):
+like every `perform` it acts on "the window used last", so a window switch at the wrong instant closes the user's
+tabs or window. That is also why the window outlives its session — Rex repoints it rather than closing it, and the
+docs tell users to set Rex's "Closing last tab" to Close session and close the window themselves. Terminal launches are serialized (`terminalLaunchQueue`) because it opens a window
 and then waits for the session "the window used last" shows, which two overlapping launches would race over. Rex's
 `rex run` CLI looks like the argv route and is not: the binary is not on a launcher's PATH, a bare `rex run` refuses to
 choose between several open sessions, and showing the session it chose needs Rex's Remote Control setting.

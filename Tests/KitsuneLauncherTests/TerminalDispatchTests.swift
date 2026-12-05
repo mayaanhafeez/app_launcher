@@ -111,7 +111,7 @@ private func decodedPayload(_ script: String) -> String? {
         }
         #expect(source.contains("tell application \"Rex\""))
         #expect(source.contains("run command \"eval \\\"$(printf %s "))
-        #expect(decodedPayload(source) == "read -r '?Formula: ' name")
+        #expect(decodedPayload(source) == rexClosesSiblingTabs + "\nread -r '?Formula: ' name")
     }
 }
 
@@ -119,7 +119,7 @@ private func decodedPayload(_ script: String) -> String? {
     let command = "echo \"hi\"\nend tell\ndisplay dialog \"pwned\""
     let script = rexScript(command)
 
-    #expect(decodedPayload(script) == command)
+    #expect(decodedPayload(script) == rexClosesSiblingTabs + "\n" + command)
     // The payload added no lines: the script is exactly as long as a benign one.
     let lines = { (s: String) in s.split(separator: "\n", omittingEmptySubsequences: false).count }
     #expect(lines(script) == lines(rexScript("ls")))
@@ -148,14 +148,26 @@ private func decodedPayload(_ script: String) -> String? {
     #expect(!script.contains("running"), "`new session running` runs the line outside an interactive shell")
 }
 
-@Test func rexScriptNeverClosesATab() {
-    // Every `perform` acts on the window used last, not on a named tab, so any close
-    // could reach the user's own tabs if they switch windows at the wrong instant.
-    // The spare shell tab in the new window is the price of never doing that.
+@Test func rexNeverClosesATabThroughTheWindowUsedLast() {
+    // Every `perform` acts on the window used last, not on a named tab, so a close
+    // there could reach the user's own tabs if they switch windows at the wrong
+    // instant. New Window is the only action the script performs.
     let script = rexScript("brew upgrade")
-    #expect(!script.contains("close"))
     let performs = script.components(separatedBy: "perform ").dropFirst().map { String($0.prefix(while: { $0 != "\n" })) }
     #expect(performs == ["\"client.window.new\""])
+    #expect(!script.contains("close_others"))
+}
+
+@Test func rexTabClosesOnlyItsOwnSessionsOtherTabsThenExits() {
+    // The new session's spare shell tab is closed from inside the command's tab, by
+    // id, scoped to that tab's own session, and never the tab itself. The shell then
+    // exits when the command does, so the window can close with the session.
+    #expect(rexClosesSiblingTabs.contains("block ls -s \"$REX_BLOCK\" -q --short=false"))
+    #expect(rexClosesSiblingTabs.contains("[ \"$kitsune_block\" = \"$REX_BLOCK\" ] ||"))
+    #expect(rexClosesSiblingTabs.contains("block close -s \"$REX_BLOCK\" \"$kitsune_block\""))
+    #expect(rexClosesSiblingTabs.contains("\"$REX_BIN_DIR/rex\""), "the CLI Rex puts in its own terminals, not whatever PATH finds")
+    #expect(!rexClosesSiblingTabs.contains("\n"), "one line, so it cannot split the eval")
+    #expect(rexScript("ls").contains("base64 -D)\\\"; exit\""))
 }
 
 @Test func rexNeverSendsALauncherCommandToARemoteSession() {

@@ -95,12 +95,15 @@ func iTermScript(_ command: String) -> String {
 /// session. The new session is told apart from every other by its id — the script
 /// waits until the session Rex shows is one that did not exist before.
 ///
-/// The window keeps the shell tab Rex opens every new session with, beside the
-/// command's tab. Closing it is not safe: Close Other Tabs, like every `perform`,
-/// acts on the window used last rather than on a named tab, so a user switching Rex
-/// windows at the wrong instant would lose tabs of their own — and no check made
-/// first can close that gap. Nothing this script does is destructive, so the worst
-/// a race can do is put the command in a session the user opened that same moment.
+/// The window should be the command's alone, and gone once it finishes. So the tab
+/// first closes every other tab in its own session — the shell Rex opens a new
+/// session with — by exact id, through the `rex` CLI Rex puts in each of its
+/// terminals (`REX_BIN_DIR`, `REX_BLOCK`). That is the one safe way to close it:
+/// Close Other Tabs, like every `perform`, acts on whichever window was used last,
+/// so a user switching Rex windows at the wrong instant would lose tabs of their
+/// own. Then the command runs, and the shell exits. With Rex's "Closing last tab"
+/// set to Close session, that last tab exiting ends the session and its window;
+/// with Rex's default, Keep session, the window stays on an empty session.
 ///
 /// Rex's other ways in each fall short: `run command` on its own adds a tab to
 /// whatever window is showing a session; Move Tab to New Window, run straight after,
@@ -118,8 +121,19 @@ func iTermScript(_ command: String) -> String {
 /// lives inside an Application Support bundle rather than on a launcher's PATH, a
 /// bare `rex run` refuses to pick when more than one session is open, and showing
 /// the session it did pick needs Remote Control switched on in Rex's settings.
+/// What the Rex tab runs before the command: close every other tab in this tab's
+/// own session, by id. Only ever its own session — `-s "$REX_BLOCK"` — which the
+/// script has just made.
+let rexClosesSiblingTabs = """
+for kitsune_block in $("$REX_BIN_DIR/rex" block ls -s "$REX_BLOCK" -q --short=false 2>/dev/null); do \
+[ "$kitsune_block" = "$REX_BLOCK" ] || "$REX_BIN_DIR/rex" block close -s "$REX_BLOCK" "$kitsune_block" 2>/dev/null; \
+done
+"""
+
 func rexScript(_ command: String) -> String {
-    let quoted = ScriptAction.appleScriptQuoted(evalPayload(command))
+    // `exit` after the command, so the tab ends when the command does.
+    let line = evalPayload(rexClosesSiblingTabs + "\n" + command) + "; exit"
+    let quoted = ScriptAction.appleScriptQuoted(line)
     return """
     tell application "Rex"
     activate
