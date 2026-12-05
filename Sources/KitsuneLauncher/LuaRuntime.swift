@@ -90,19 +90,22 @@ func iTermScript(_ command: String) -> String {
 /// login shell, which keeps it open afterwards. That is `do script`'s contract, so
 /// the payload is the same `eval` one: stdin stays on the tab's tty for `read`.
 ///
-/// Left to itself, `run command` uses the session Rex is showing — and a Rex session
-/// can live on a remote host. A launcher row is a command for *this* Mac (`brew`,
-/// `open`, `base64 -D`), so the script never sends one off it: it takes the shown
-/// session only when it is local, then any local session, and only then makes one.
-/// `new session running` is not the shortcut it looks like — that runs the line
-/// outside an interactive shell, and the tab closes as soon as it exits.
+/// Every other terminal gives a `shell` row a window of its own, and so does this:
+/// Rex's New Window opens a window on a fresh session, the command runs in that
+/// session, and Close Other Tabs drops the shell tab the session was made with. The
+/// new session is told apart from every other by its id — the script waits until
+/// the session Rex shows is one that did not exist before — so that close can only
+/// ever reach a session the script itself just made. Rex's other ways in each fall
+/// short: `run command` on its own adds a tab to whatever window is showing a
+/// session; Move Tab to New Window, run straight after, leaves a "this tab is open
+/// in another window" placeholder behind when two commands follow each other;
+/// `new session` only replaces the view in the window used last; and `new session
+/// running` runs the line outside an interactive shell and closes as it exits.
 ///
-/// Every other terminal gives a `shell` row a window of its own, so the new tab is
-/// then moved into one with Rex's own Move Tab to New Window action: closing that
-/// tab closes the window, as it does for Ghostty. That has to be a move rather than
-/// a fresh window to run in — Rex's New Window opens a new session with a shell tab
-/// already in it, which would leave a stray tab beside every command. `perform`
-/// acts on the window used last, and `run command` has just focused its tab there.
+/// A launcher row is a command for *this* Mac (`brew`, `open`, `base64 -D`), and a
+/// Rex session can live on a remote host. So if the new window's session is remote
+/// — or never appears — the command goes to `new session` instead, which is always
+/// local, and nothing is closed.
 ///
 /// Its `rex run` CLI was the other way in and is worse on every count: the binary
 /// lives inside an Application Support bundle rather than on a launcher's PATH, a
@@ -113,21 +116,28 @@ func rexScript(_ command: String) -> String {
     return """
     tell application "Rex"
     activate
-    set kitsuneSession to current session
+    set knownSessions to id of every session
+    perform "client.window.new"
+    set kitsuneSession to missing value
+    repeat 40 times
+    set shownSession to current session
+    if shownSession is not missing value then
+    if (id of shownSession) is not in knownSessions then
+    set kitsuneSession to shownSession
+    exit repeat
+    end if
+    end if
+    delay 0.05
+    end repeat
     if kitsuneSession is not missing value then
     if remote of kitsuneSession then set kitsuneSession to missing value
     end if
     if kitsuneSession is missing value then
-    set localSessions to (every session whose remote is false)
-    if localSessions is {} then
-    set kitsuneSession to (new session)
+    run command "\(quoted)" in (new session)
     else
-    set kitsuneSession to item 1 of localSessions
-    end if
-    end if
-    show kitsuneSession
     run command "\(quoted)" in kitsuneSession
-    perform "client.tab.move_to_new_window"
+    perform "client.tab.close_others"
+    end if
     end tell
     """
 }
@@ -190,6 +200,13 @@ func activeTerminal() -> TerminalSpec {
     return terminalSpecStorage
 }
 
+/// Terminal launches run one at a time, each to completion. Rex's script reads which
+/// session the window used last is showing and then closes tabs in it, so two
+/// `shell` rows fired close together could interleave: one script could take the
+/// other's brand-new session for its own, or close the other's command tab. Waiting
+/// is cheap: every script returns as soon as its window exists.
+private let terminalLaunchQueue = DispatchQueue(label: "kitsune.terminal")
+
 private func launchTerminal(_ command: String) {
     let spec = activeTerminal()
     NSLog("KitsuneLauncher terminal (%@): %@", spec.app, command)
@@ -202,7 +219,14 @@ private func launchTerminal(_ command: String) {
         task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         task.arguments = argv
     }
-    do { try task.run() } catch { NSLog("KitsuneLauncher terminal failed: %@", error.localizedDescription) }
+    terminalLaunchQueue.async {
+        do {
+            try task.run()
+            task.waitUntilExit()
+        } catch {
+            NSLog("KitsuneLauncher terminal failed: %@", error.localizedDescription)
+        }
+    }
 }
 
 private func launchAppleScript(_ source: String) {
