@@ -97,6 +97,13 @@ func iTermScript(_ command: String) -> String {
 /// `new session running` is not the shortcut it looks like — that runs the line
 /// outside an interactive shell, and the tab closes as soon as it exits.
 ///
+/// Every other terminal gives a `shell` row a window of its own, so the new tab is
+/// then moved into one with Rex's own Move Tab to New Window action: closing that
+/// tab closes the window, as it does for Ghostty. That has to be a move rather than
+/// a fresh window to run in — Rex's New Window opens a new session with a shell tab
+/// already in it, which would leave a stray tab beside every command. `perform`
+/// acts on the window used last, and `run command` has just focused its tab there.
+///
 /// Its `rex run` CLI was the other way in and is worse on every count: the binary
 /// lives inside an Application Support bundle rather than on a launcher's PATH, a
 /// bare `rex run` refuses to pick when more than one session is open, and showing
@@ -120,6 +127,7 @@ func rexScript(_ command: String) -> String {
     end if
     show kitsuneSession
     run command "\(quoted)" in kitsuneSession
+    perform "client.tab.move_to_new_window"
     end tell
     """
 }

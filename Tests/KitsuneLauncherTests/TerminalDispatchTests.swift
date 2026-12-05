@@ -140,6 +140,19 @@ private func decodedPayload(_ script: String) -> String? {
     #expect(script.components(separatedBy: "run command").count == 2, "one run command, always targeted")
 }
 
+@Test func rexGivesTheCommandAWindowOfItsOwn() {
+    // The tab is moved out after it is made — not run in a fresh window, which Rex
+    // opens as a new session with a stray shell tab already in it.
+    let script = rexScript("brew upgrade")
+    guard let run = script.range(of: "run command"),
+          let move = script.range(of: "perform \"client.tab.move_to_new_window\"") else {
+        Issue.record("expected run command and the move"); return
+    }
+    #expect(run.upperBound <= move.lowerBound)
+    #expect(!script.contains("client.window.new"))
+    #expect(script.hasSuffix("perform \"client.tab.move_to_new_window\"\nend tell"))
+}
+
 @Test func explicitArgumentsSpawnRexToo() {
     // `args` still forces the spawned path for Rex, exactly as it does for Terminal.
     let spec = TerminalSpec(app: "Rex", arguments: ["{shell}", "-c", "{command}"], shell: "/bin/zsh")

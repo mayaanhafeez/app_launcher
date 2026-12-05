@@ -505,9 +505,10 @@ globals — opens in. There are two ways in, and Kitsune picks by app name:
 - **Terminal, iTerm and Rex are scripted.** The command is typed into a window
   that is already running your interactive shell (`do script` for Terminal,
   `write text` for iTerm, `run command` for Rex), which is what keeps an
-  interactive `read -r '?Prompt: ' var` working. Rex opens a new tab, which stays
-  open after the command finishes so its output stays on screen. The tab goes in
-  the session Rex is showing only when that session is on this Mac: a command
+  interactive `read -r '?Prompt: ' var` working. In Rex each command gets a new
+  window of its own, which stays open after the command finishes so its output
+  stays on screen. Its tab belongs to the session Rex is showing only when that
+  session is on this Mac: a command
   from the launcher is never sent to a session on a remote host. Otherwise it
   goes in another local session, and when there is none Rex makes one (which
   also opens with a plain shell tab). It travels Base64-encoded inside the AppleScript, so quotes, newlines,

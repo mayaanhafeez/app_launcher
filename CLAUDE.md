@@ -185,7 +185,8 @@ into a window already running an interactive shell, which is the whole reason th
 terminal is **spawned** through `open -na <app> --args`, where argv is exact and the command needs no encoding at all;
 the `-i` in the default `-e {shell} -ic {command}` is what keeps prompts printing there. Adding a terminal means adding a
 line to `TerminalSpec.knownArguments`, not a code path, and `args` in the config is the escape hatch for one that isn't
-listed — unless, like Rex, the app ignores its argv; then it needs its own script beside `iTermScript`. Rex's `rex run`
+listed — unless, like Rex, the app ignores its argv; then it needs its own script beside `iTermScript`. Rex's runs the
+command in a local session only (a Rex session can be on a remote host) and then moves the tab to a window of its own. Rex's `rex run`
 CLI looks like the argv route and is not: the binary is not on a launcher's PATH, a bare `rex run` refuses to choose
 between several open sessions, and showing the session it chose needs Rex's Remote Control setting.
 The spec is held in a process-wide `activeTerminal()` rather than on `LuaRuntime` because `terminalRun` is a bare C
