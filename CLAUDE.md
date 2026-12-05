@@ -186,13 +186,13 @@ terminal is **spawned** through `open -na <app> --args`, where argv is exact and
 the `-i` in the default `-e {shell} -ic {command}` is what keeps prompts printing there. Adding a terminal means adding a
 line to `TerminalSpec.knownArguments`, not a code path, and `args` in the config is the escape hatch for one that isn't
 listed — unless, like Rex, the app ignores its argv; then it needs its own script beside `iTermScript`. Rex's opens a new
-window (which brings a fresh session), runs the command there and closes that session's own shell tab, and never runs on a remote host. The close is
-Close Other Tabs, which like every `perform` acts on "the window used last" and cannot name a tab — so it runs only
-after re-checking that window still shows the new session, and a lost race leaves a spare shell tab, never a closed
-tab of the user's. Terminal launches are serialized (`terminalLaunchQueue`) because that script reads and then acts on
-"the window used last", which two overlapping launches would race over. Rex's `rex run`
-CLI looks like the argv route and is not: the binary is not on a launcher's PATH, a bare `rex run` refuses to choose
-between several open sessions, and showing the session it chose needs Rex's Remote Control setting.
+window (which brings a fresh session), runs the command there, and never runs on a remote host. It deliberately leaves
+the shell tab the new session opens with: the only way to close it is Close Other Tabs, which like every `perform` acts
+on "the window used last" and cannot name a tab, so a window switch at the wrong instant would close the user's tabs.
+Keep that script non-destructive. Terminal launches are serialized (`terminalLaunchQueue`) because it opens a window
+and then waits for the session "the window used last" shows, which two overlapping launches would race over. Rex's
+`rex run` CLI looks like the argv route and is not: the binary is not on a launcher's PATH, a bare `rex run` refuses to
+choose between several open sessions, and showing the session it chose needs Rex's Remote Control setting.
 The spec is held in a process-wide `activeTerminal()` rather than on `LuaRuntime` because `terminalRun` is a bare C
 function pointer with nowhere to hang a reference — `publishSettings` replaces it on every reload, including the
 `Settings()` a missing config publishes, which is what puts Terminal.app back.

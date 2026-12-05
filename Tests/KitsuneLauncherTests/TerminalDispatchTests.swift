@@ -128,16 +128,14 @@ private func decodedPayload(_ script: String) -> String? {
 }
 
 @Test func rexGivesTheCommandAWindowOfItsOwn() {
-    // New Window opens a fresh session; the command runs there and the session's
-    // own shell tab is closed. The session is recognised by an id that did not exist
-    // before the window was opened, so the close can only reach that session.
+    // New Window opens a fresh session, recognised by an id that did not exist
+    // before, and the command runs there.
     let script = rexScript("brew upgrade")
     let order = [
         "set knownSessions to id of every session",
         "perform \"client.window.new\"",
         "is not in knownSessions",
         "run command \"eval",
-        "perform \"client.tab.close_others\"",
     ]
     var cursor = script.startIndex
     for step in order {
@@ -146,22 +144,23 @@ private func decodedPayload(_ script: String) -> String? {
         }
         cursor = found.upperBound
     }
-    #expect(script.components(separatedBy: "client.tab.close_others").count == 2, "one close, in the new session only")
-    // `perform` acts on the window used last, not on a named session, so the close
-    // is guarded by a fresh check that the window still shows the new session.
-    #expect(script.contains("""
-    set shownSession to current session
-    if shownSession is not missing value then
-    if (id of shownSession) is (id of kitsuneSession) then perform "client.tab.close_others"
-    """))
     #expect(!script.contains("move_to_new_window"), "a moved tab leaves a placeholder window behind")
     #expect(!script.contains("running"), "`new session running` runs the line outside an interactive shell")
 }
 
+@Test func rexScriptNeverClosesATab() {
+    // Every `perform` acts on the window used last, not on a named tab, so any close
+    // could reach the user's own tabs if they switch windows at the wrong instant.
+    // The spare shell tab in the new window is the price of never doing that.
+    let script = rexScript("brew upgrade")
+    #expect(!script.contains("close"))
+    let performs = script.components(separatedBy: "perform ").dropFirst().map { String($0.prefix(while: { $0 != "\n" })) }
+    #expect(performs == ["\"client.window.new\""])
+}
+
 @Test func rexNeverSendsALauncherCommandToARemoteSession() {
     // A Rex session can live on a remote host. If the new window's session is remote,
-    // or never shows up, the command goes to `new session`, which is always local —
-    // and that branch closes nothing.
+    // or never shows up, the command goes to `new session`, which is always local.
     let script = rexScript("brew upgrade")
     #expect(script.contains("if remote of kitsuneSession then set kitsuneSession to missing value"))
     guard let fallback = script.range(of: "if kitsuneSession is missing value then\nrun command"),
@@ -170,7 +169,6 @@ private func decodedPayload(_ script: String) -> String? {
     }
     let branch = script[fallback.lowerBound..<otherwise.lowerBound]
     #expect(branch.contains("in (new session)"))
-    #expect(!branch.contains("close_others"))
 }
 
 @Test func explicitArgumentsSpawnRexToo() {

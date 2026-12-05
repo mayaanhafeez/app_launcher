@@ -509,8 +509,9 @@ globals — opens in. There are two ways in, and Kitsune picks by app name:
   inside the AppleScript, so quotes, newlines, pipes and redirects survive
   intact. In Rex each command gets a new window and a new session of its own,
   which stays open after the command finishes so its output stays on screen. The
-  shell tab that session opens with is closed — unless you switch Rex windows in
-  the instant before that, when it is left open rather than risk a tab of yours.
+  window also keeps the plain shell tab Rex opens every new session with: Rex can
+  only close tabs in whichever window was used last, not a named one, so Kitsune
+  never closes anything.
   A command from the launcher never runs on a remote host: if Rex would open
   that window on one, the command goes to a new session on this Mac instead.
 - **Everything else is spawned** with `open -na <app> --args …`, where argv is
