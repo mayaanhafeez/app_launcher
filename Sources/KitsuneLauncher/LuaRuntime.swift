@@ -94,8 +94,13 @@ func iTermScript(_ command: String) -> String {
 /// Rex's New Window opens a window on a fresh session, the command runs in that
 /// session, and Close Other Tabs drops the shell tab the session was made with. The
 /// new session is told apart from every other by its id — the script waits until
-/// the session Rex shows is one that did not exist before — so that close can only
-/// ever reach a session the script itself just made. Rex's other ways in each fall
+/// the session Rex shows is one that did not exist before.
+///
+/// Close Other Tabs is the one destructive step, and it cannot be aimed: like every
+/// `perform`, it acts on the window used last, and Rex offers no way to close one
+/// named tab. So it runs only if that window is *still* showing the new session,
+/// checked immediately before. A user who switches Rex windows in that instant
+/// keeps a spare shell tab in the new window; they never lose a tab of their own. Rex's other ways in each fall
 /// short: `run command` on its own adds a tab to whatever window is showing a
 /// session; Move Tab to New Window, run straight after, leaves a "this tab is open
 /// in another window" placeholder behind when two commands follow each other;
@@ -136,7 +141,10 @@ func rexScript(_ command: String) -> String {
     run command "\(quoted)" in (new session)
     else
     run command "\(quoted)" in kitsuneSession
-    perform "client.tab.close_others"
+    set shownSession to current session
+    if shownSession is not missing value then
+    if (id of shownSession) is (id of kitsuneSession) then perform "client.tab.close_others"
+    end if
     end if
     end tell
     """

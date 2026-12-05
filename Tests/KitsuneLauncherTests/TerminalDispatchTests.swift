@@ -147,6 +147,13 @@ private func decodedPayload(_ script: String) -> String? {
         cursor = found.upperBound
     }
     #expect(script.components(separatedBy: "client.tab.close_others").count == 2, "one close, in the new session only")
+    // `perform` acts on the window used last, not on a named session, so the close
+    // is guarded by a fresh check that the window still shows the new session.
+    #expect(script.contains("""
+    set shownSession to current session
+    if shownSession is not missing value then
+    if (id of shownSession) is (id of kitsuneSession) then perform "client.tab.close_others"
+    """))
     #expect(!script.contains("move_to_new_window"), "a moved tab leaves a placeholder window behind")
     #expect(!script.contains("running"), "`new session running` runs the line outside an interactive shell")
 }
