@@ -495,17 +495,19 @@ written on disk.
 
 ```lua
 terminal = "Terminal",   -- default
-terminal = "Ghostty",    -- or "iTerm", "kitty", "WezTerm", "Alacritty", ...
+terminal = "Ghostty",    -- or "iTerm", "Rex", "kitty", "WezTerm", "Alacritty", ...
 terminal = { app = "Rio", args = { "-e", "{shell}", "-ic", "{command}" }, shell = "/bin/zsh" },
 ```
 
 Which terminal a `shell = "..."` item — and the `terminal(cmd)` / `run(cmd)` Lua
 globals — opens in. There are two ways in, and Kitsune picks by app name:
 
-- **Terminal and iTerm are scripted.** The command is typed into a window that is
-  already running your interactive shell (`do script` for Terminal, `write text`
-  for iTerm), which is what keeps an interactive `read -r '?Prompt: ' var`
-  working. It travels Base64-encoded inside the AppleScript, so quotes, newlines,
+- **Terminal, iTerm and Rex are scripted.** The command is typed into a window
+  that is already running your interactive shell (`do script` for Terminal,
+  `write text` for iTerm, `run command` for Rex), which is what keeps an
+  interactive `read -r '?Prompt: ' var` working. Rex opens a new tab in the
+  session it is showing — or a new session when it shows none — and the tab stays
+  open after the command finishes, so its output stays on screen. It travels Base64-encoded inside the AppleScript, so quotes, newlines,
   pipes and redirects survive intact.
 - **Everything else is spawned** with `open -na <app> --args …`, where argv is
   passed exactly and the command needs no quoting at all. Kitsune knows the flags

@@ -86,6 +86,25 @@ func iTermScript(_ command: String) -> String {
     """
 }
 
+/// Rex's `run command` opens a tab in the session Rex is showing — or a new
+/// session when it shows none — and types the line into that tab's interactive
+/// login shell, which keeps it open afterwards. That is `do script`'s contract, so
+/// the payload is the same `eval` one: stdin stays on the tab's tty for `read`.
+///
+/// Its `rex run` CLI was the other way in and is worse on every count: the binary
+/// lives inside an Application Support bundle rather than on a launcher's PATH, a
+/// bare `rex run` refuses to pick when more than one session is open, and showing
+/// the session it did pick needs Remote Control switched on in Rex's settings.
+func rexScript(_ command: String) -> String {
+    let quoted = ScriptAction.appleScriptQuoted(evalPayload(command))
+    return """
+    tell application "Rex"
+    activate
+    run command "\(quoted)"
+    end tell
+    """
+}
+
 /// Where a `shell = ...` command is sent, and how. Kept a value — like `ScriptAction`
 /// and `RowAction` — so the whole mapping from a `TerminalSpec` to a process is
 /// testable without spawning one.
@@ -108,7 +127,11 @@ func terminalLaunch(_ command: String, spec: TerminalSpec) -> TerminalLaunch {
     // An explicit `args` is what forces the spawned path: a user who wrote an argv
     // template for an app meant it to be used, even for one Kitsune would script.
     if spec.arguments.isEmpty, TerminalSpec.scripted.contains(name) {
-        return .appleScript(name.hasPrefix("iterm") ? iTermScript(command) : terminalScript(command))
+        switch name {
+        case "rex": return .appleScript(rexScript(command))
+        case _ where name.hasPrefix("iterm"): return .appleScript(iTermScript(command))
+        default: return .appleScript(terminalScript(command))
+        }
     }
     let template = spec.arguments.isEmpty
         ? (TerminalSpec.knownArguments[name] ?? TerminalSpec.defaultArguments)

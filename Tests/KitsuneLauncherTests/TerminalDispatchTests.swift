@@ -101,6 +101,40 @@ private func decodedPayload(_ script: String) -> String? {
     }
 }
 
+@Test func rexIsScriptedThroughRunCommand() {
+    // Rex.app ignores its argv, so the `open -na` majority would only start a second
+    // copy of it. `run command` types the line into a new tab's interactive shell —
+    // Terminal's contract — so the payload is the same eval.
+    for name in ["Rex", "rex"] {
+        guard case .appleScript(let source) = terminalLaunch("read -r '?Formula: ' name", spec: TerminalSpec(app: name)) else {
+            Issue.record("expected the scripted path for \(name)"); return
+        }
+        #expect(source.contains("tell application \"Rex\""))
+        #expect(source.contains("run command \"eval \\\"$(printf %s "))
+        #expect(decodedPayload(source) == "read -r '?Formula: ' name")
+    }
+}
+
+@Test func rexScriptCannotBreakOutOfTheAppleScriptString() {
+    let command = "echo \"hi\"\nend tell\ndisplay dialog \"pwned\""
+    let script = rexScript(command)
+
+    #expect(decodedPayload(script) == command)
+    // tell / activate / run command / end tell: the payload added no lines.
+    #expect(script.split(separator: "\n", omittingEmptySubsequences: false).count == 4)
+    #expect(!script.contains("display dialog"))
+    #expect(script.hasSuffix("\nend tell"))
+}
+
+@Test func explicitArgumentsSpawnRexToo() {
+    // `args` still forces the spawned path for Rex, exactly as it does for Terminal.
+    let spec = TerminalSpec(app: "Rex", arguments: ["{shell}", "-c", "{command}"], shell: "/bin/zsh")
+    guard case .open(let argv) = terminalLaunch("ls", spec: spec) else {
+        Issue.record("expected the spawned path"); return
+    }
+    #expect(argv == ["-na", "Rex", "--args", "/bin/zsh", "-c", "ls"])
+}
+
 @Test func spawnedTerminalCarriesTheCommandAsOneArgument() {
     // The whole point of the `open --args` path: argv is exact, so a command with
     // quotes, a newline and a pipe needs no encoding and cannot be re-split.

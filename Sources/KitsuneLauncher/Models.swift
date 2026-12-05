@@ -367,14 +367,14 @@ struct CommandSpec: Sendable, Equatable {
 /// argument the theme is built on — made the one thing every `shell` row touches a
 /// value no user could reach.
 ///
-/// Two families, and they are not variants of one command line. Terminal and iTerm
-/// are *scripted*: the command is typed into a window that already has an
+/// Two families, and they are not variants of one command line. Terminal, iTerm and
+/// Rex are *scripted*: the command is typed into a window that already has an
 /// interactive shell on a tty, which is what keeps `read -r '?Prompt: '` working.
 /// Everything else is *spawned* through `open -na <app> --args`, where argv is
 /// exact and the terminal starts the shell itself.
 struct TerminalSpec: Sendable, Equatable {
     /// The application name, as AppleScript and `open -a` know it: "Terminal",
-    /// "iTerm", "Ghostty", "WezTerm", "Alacritty", "kitty".
+    /// "iTerm", "Rex", "Ghostty", "WezTerm", "Alacritty", "kitty".
     var app = "Terminal"
     /// argv passed after `open -na <app> --args`, with `{command}` and `{shell}`
     /// substituted. Empty means "look the app up in `knownArguments`", so this only
@@ -385,9 +385,10 @@ struct TerminalSpec: Sendable, Equatable {
     /// falling back to `/bin/zsh`, at launch time rather than at decode time.
     var shell = ""
 
-    /// The apps driven by AppleScript rather than by argv. Both have a way to put a
-    /// command into a live session; neither takes one on the command line.
-    static let scripted: Set<String> = ["terminal", "apple terminal", "iterm", "iterm2"]
+    /// The apps driven by AppleScript rather than by argv. Each has a way to put a
+    /// command into a live session; none takes one on the command line — Rex.app
+    /// ignores its argv, so `open -na Rex --args` would only start a second copy.
+    static let scripted: Set<String> = ["terminal", "apple terminal", "iterm", "iterm2", "rex"]
 
     /// argv templates for the terminals whose flags differ from the `-e` majority.
     /// Adding a terminal means adding a line here, not a code path.
