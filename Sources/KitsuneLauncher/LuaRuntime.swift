@@ -86,10 +86,16 @@ func iTermScript(_ command: String) -> String {
     """
 }
 
-/// Rex's `run command` opens a tab in the session Rex is showing — or a new
-/// session when it shows none — and types the line into that tab's interactive
+/// Rex's `run command` opens a tab and types the line into that tab's interactive
 /// login shell, which keeps it open afterwards. That is `do script`'s contract, so
 /// the payload is the same `eval` one: stdin stays on the tab's tty for `read`.
+///
+/// Left to itself, `run command` uses the session Rex is showing — and a Rex session
+/// can live on a remote host. A launcher row is a command for *this* Mac (`brew`,
+/// `open`, `base64 -D`), so the script never sends one off it: it takes the shown
+/// session only when it is local, then any local session, and only then makes one.
+/// `new session running` is not the shortcut it looks like — that runs the line
+/// outside an interactive shell, and the tab closes as soon as it exits.
 ///
 /// Its `rex run` CLI was the other way in and is worse on every count: the binary
 /// lives inside an Application Support bundle rather than on a launcher's PATH, a
@@ -100,7 +106,20 @@ func rexScript(_ command: String) -> String {
     return """
     tell application "Rex"
     activate
-    run command "\(quoted)"
+    set kitsuneSession to current session
+    if kitsuneSession is not missing value then
+    if remote of kitsuneSession then set kitsuneSession to missing value
+    end if
+    if kitsuneSession is missing value then
+    set localSessions to (every session whose remote is false)
+    if localSessions is {} then
+    set kitsuneSession to (new session)
+    else
+    set kitsuneSession to item 1 of localSessions
+    end if
+    end if
+    show kitsuneSession
+    run command "\(quoted)" in kitsuneSession
     end tell
     """
 }

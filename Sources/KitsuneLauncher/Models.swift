@@ -379,7 +379,8 @@ struct TerminalSpec: Sendable, Equatable {
     /// argv passed after `open -na <app> --args`, with `{command}` and `{shell}`
     /// substituted. Empty means "look the app up in `knownArguments`", so this only
     /// has to be written for a terminal Kitsune has no entry for — and setting it
-    /// forces the spawned path even for an app that would otherwise be scripted.
+    /// forces the spawned path even for an app that would otherwise be scripted —
+    /// which, for Rex, opens the app and runs nothing, since it ignores its argv.
     var arguments: [String] = []
     /// The shell the spawned path runs the command in. Empty resolves to `$SHELL`,
     /// falling back to `/bin/zsh`, at launch time rather than at decode time.

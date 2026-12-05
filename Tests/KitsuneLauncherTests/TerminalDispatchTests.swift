@@ -120,10 +120,24 @@ private func decodedPayload(_ script: String) -> String? {
     let script = rexScript(command)
 
     #expect(decodedPayload(script) == command)
-    // tell / activate / run command / end tell: the payload added no lines.
-    #expect(script.split(separator: "\n", omittingEmptySubsequences: false).count == 4)
+    // The payload added no lines: the script is exactly as long as a benign one.
+    let lines = { (s: String) in s.split(separator: "\n", omittingEmptySubsequences: false).count }
+    #expect(lines(script) == lines(rexScript("ls")))
     #expect(!script.contains("display dialog"))
     #expect(script.hasSuffix("\nend tell"))
+}
+
+@Test func rexNeverSendsALauncherCommandToARemoteSession() {
+    // A Rex session can live on a remote host, and `run command` on its own uses
+    // whichever session Rex is showing. A launcher row is a command for this Mac, so
+    // the shown session is only used when it is local, and the tab always names one.
+    let script = rexScript("brew upgrade")
+    #expect(script.contains("if remote of kitsuneSession then set kitsuneSession to missing value"))
+    #expect(script.contains("every session whose remote is false"))
+    #expect(script.contains("set kitsuneSession to (new session)"))
+    #expect(script.contains("\" in kitsuneSession\n"))
+    #expect(!script.contains("running"), "`new session running` runs the line outside an interactive shell")
+    #expect(script.components(separatedBy: "run command").count == 2, "one run command, always targeted")
 }
 
 @Test func explicitArgumentsSpawnRexToo() {

@@ -505,9 +505,12 @@ globals — opens in. There are two ways in, and Kitsune picks by app name:
 - **Terminal, iTerm and Rex are scripted.** The command is typed into a window
   that is already running your interactive shell (`do script` for Terminal,
   `write text` for iTerm, `run command` for Rex), which is what keeps an
-  interactive `read -r '?Prompt: ' var` working. Rex opens a new tab in the
-  session it is showing — or a new session when it shows none — and the tab stays
-  open after the command finishes, so its output stays on screen. It travels Base64-encoded inside the AppleScript, so quotes, newlines,
+  interactive `read -r '?Prompt: ' var` working. Rex opens a new tab, which stays
+  open after the command finishes so its output stays on screen. The tab goes in
+  the session Rex is showing only when that session is on this Mac: a command
+  from the launcher is never sent to a session on a remote host. Otherwise it
+  goes in another local session, and when there is none Rex makes one (which
+  also opens with a plain shell tab). It travels Base64-encoded inside the AppleScript, so quotes, newlines,
   pipes and redirects survive intact.
 - **Everything else is spawned** with `open -na <app> --args …`, where argv is
   passed exactly and the command needs no quoting at all. Kitsune knows the flags
@@ -517,7 +520,8 @@ globals — opens in. There are two ways in, and Kitsune picks by app name:
 `args` spells that argv out for a terminal whose flags differ. `{shell}` and
 `{command}` are substituted, each into a single argument. Setting `args` also
 *forces* the spawned path, so it is the way to bypass AppleScript for an app that
-would otherwise be scripted.
+would otherwise be scripted. Not for Rex: Rex.app ignores its launch arguments,
+so with `args` set it opens without running anything. Use `terminal = "Rex"`.
 
 `shell` is the shell the spawned path runs the command in; empty — the default —
 resolves to your `$SHELL`, falling back to `/bin/zsh`. The `-i` in the default
