@@ -106,11 +106,14 @@ func iTermScript(_ command: String) -> String {
 /// stays open with no tabs. Either way Rex keeps the window, pointing it at another
 /// session — Kitsune never closes one, since Close Window is a `perform` too.
 ///
-/// The cleanup runs only when the session is provably the script's: it came back
-/// from `new session`, or it is the one and only session that appeared since the
-/// script started. A user opening a session of their own in that same instant makes
-/// the second test fail, and the command then runs without closing anything. The
-/// cleanup itself also refuses unless there is exactly one other tab.
+/// The command only runs in a session that is the script's own: the new window's
+/// session when it is the one and only session that appeared since the script
+/// started, and otherwise one `new session` hands back by id. The cleanup itself
+/// refuses unless there is exactly one other tab. What is left is a user acting
+/// *inside the new window* within the few milliseconds before the command's tab
+/// starts — showing another session there, or replacing its startup shell — which
+/// AppleScript cannot rule out: it can see neither tab ids nor which session a
+/// window was opened with.
 ///
 /// Rex's other ways in each fall short: `run command` on its own adds a tab to
 /// whatever window is showing a session; Move Tab to New Window, run straight after,
@@ -137,8 +140,7 @@ let rexClosesSpareTab = #"kitsune_spare=$("$REX_BIN_DIR/rex" block ls -s "$REX_B
 
 func rexScript(_ command: String) -> String {
     // `exit` after the command, so the tab ends when the command does.
-    let owned = ScriptAction.appleScriptQuoted(evalPayload(rexClosesSpareTab + "\n" + command) + "; exit")
-    let unowned = ScriptAction.appleScriptQuoted(evalPayload(command) + "; exit")
+    let line = ScriptAction.appleScriptQuoted(evalPayload(rexClosesSpareTab + "\n" + command) + "; exit")
     return """
     tell application "Rex"
     activate
@@ -158,20 +160,16 @@ func rexScript(_ command: String) -> String {
     if kitsuneSession is not missing value then
     if remote of kitsuneSession then set kitsuneSession to missing value
     end if
-    if kitsuneSession is missing value then
-    run command "\(owned)" in (new session)
-    else
+    if kitsuneSession is not missing value then
     set appeared to 0
     set sessionIDs to id of every session
     repeat with sessionID in sessionIDs
     if (contents of sessionID) is not in knownSessions then set appeared to appeared + 1
     end repeat
-    if appeared is 1 then
-    run command "\(owned)" in kitsuneSession
-    else
-    run command "\(unowned)" in kitsuneSession
+    if appeared is not 1 then set kitsuneSession to missing value
     end if
-    end if
+    if kitsuneSession is missing value then set kitsuneSession to (new session)
+    run command "\(line)" in kitsuneSession
     end tell
     """
 }

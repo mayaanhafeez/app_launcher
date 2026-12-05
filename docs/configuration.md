@@ -551,12 +551,12 @@ Known limitations, all from what Rex lets another app do:
   such as `; read -k '?Done. Press a key.'`.
 - **The new session's own shell tab is closed by the command's tab**, through
   the `rex` CLI Rex provides inside its terminals, and only ever within that
-  tab's own session. It is skipped — leaving that shell tab, and so the session,
-  open — when Kitsune cannot be sure the session is its own: if you open a Rex
-  session yourself at the same moment a command launches.
-- **Never on a remote host.** If Rex would open the new window on a remote host,
-  or the window's session never appears, the command runs in a new session on
-  this Mac instead, which may not get a window of its own.
+  tab's own session, and only when that is the single other tab there.
+- **Sometimes not a window of its own.** If Rex would open the new window on a
+  remote host, if its session never appears, or if you open a Rex session
+  yourself at the same moment a command launches, the command runs instead in a
+  new session on this Mac that Rex hands back directly — never remotely, and
+  never in a session of yours — which may not get a window of its own.
 - **`args` does nothing for Rex** — Rex.app ignores its launch arguments, so
   with `args` set it opens without running anything.
 

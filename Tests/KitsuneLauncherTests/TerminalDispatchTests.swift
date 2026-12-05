@@ -172,34 +172,30 @@ private func decodedPayload(_ script: String) -> String? {
     #expect(rexScript("ls").contains("base64 -D)\\\"; exit\""))
 }
 
-@Test func rexCleansUpOnlyASessionItCanProveIsItsOwn() {
-    // `new session` hands back the script's own session. A polled one is the
-    // script's only when it is the one session that appeared since it started —
-    // otherwise the user may have opened it, and the command runs without cleanup.
+@Test func rexRunsOnlyInASessionItCanProveIsItsOwn() {
+    // A polled session is the script's only when it is the one session that appeared
+    // since it started; anything else — remote, missing, or ambiguous — is replaced
+    // by the session `new session` hands back. There is one run command, and it
+    // always carries the cleanup.
     let script = rexScript("brew upgrade")
-    let payloads = script.components(separatedBy: "run command \"").dropFirst().map { line -> String in
-        decodedPayload(String(line)) ?? ""
-    }
-    #expect(payloads.count == 3)
-    #expect(script.contains("run command \"") && script.contains("in (new session)"))
-    #expect(script.contains("if appeared is 1 then"))
-    guard payloads.count == 3 else { return }
-    #expect(payloads[0] == rexClosesSpareTab + "\nbrew upgrade", "new session: ours")
-    #expect(payloads[1] == rexClosesSpareTab + "\nbrew upgrade", "the only new session: ours")
-    #expect(payloads[2] == "brew upgrade", "ambiguous: no cleanup")
+    #expect(script.contains("if appeared is not 1 then set kitsuneSession to missing value"))
+    #expect(script.contains("if kitsuneSession is missing value then set kitsuneSession to (new session)"))
+    #expect(script.components(separatedBy: "run command \"").count == 2)
+    #expect(script.contains("\" in kitsuneSession\nend tell"))
+    #expect(decodedPayload(script) == rexClosesSpareTab + "\nbrew upgrade")
 }
 
 @Test func rexNeverSendsALauncherCommandToARemoteSession() {
     // A Rex session can live on a remote host. If the new window's session is remote,
-    // or never shows up, the command goes to `new session`, which is always local.
+    // the command goes to `new session`, which is always local.
     let script = rexScript("brew upgrade")
-    #expect(script.contains("if remote of kitsuneSession then set kitsuneSession to missing value"))
-    guard let fallback = script.range(of: "if kitsuneSession is missing value then\nrun command"),
-          let otherwise = script.range(of: "\nelse\n", range: fallback.upperBound..<script.endIndex) else {
-        Issue.record("expected a local fallback branch"); return
+    guard let remote = script.range(of: "if remote of kitsuneSession then set kitsuneSession to missing value"),
+          let fallback = script.range(of: "set kitsuneSession to (new session)"),
+          let run = script.range(of: "run command \"") else {
+        Issue.record("expected the remote check, the local fallback and the run"); return
     }
-    let branch = script[fallback.lowerBound..<otherwise.lowerBound]
-    #expect(branch.contains("in (new session)"))
+    #expect(remote.upperBound <= fallback.lowerBound)
+    #expect(fallback.upperBound <= run.lowerBound)
 }
 
 @Test func explicitArgumentsSpawnRexToo() {
