@@ -138,4 +138,4 @@ when one will do: those also get the Copy as Shell Command/Copy URL row actions.
 4. For a command menu, run the command yourself in `sh` with a sample query first —
    it is the fastest way to get the output format right.
 
-Full reference: https://github.com/mayaanhafeez/app_launcher/blob/main/docs/configuration.md
+Full reference: https://github.com/mayaanhafeez/kitsune/blob/main/docs/configuration.md
